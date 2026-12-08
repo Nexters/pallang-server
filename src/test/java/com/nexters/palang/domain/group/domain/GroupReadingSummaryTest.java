@@ -68,13 +68,40 @@ class GroupReadingSummaryTest {
     }
 
     @Test
-    @DisplayName("읽는 책이 0권이면 '모든 책 완독'이다")
+    @DisplayName("읽는 책이 0권이면 '모든 책 완독'이고, 완독한 책 중 가장 늦은 종료일을 준다 (#234)")
     void allFinishedWhenNoReadingBooks() {
-        GroupReadingSummary summary = GroupReadingSummary.of(
-                List.of(entry(ReadingPeriod.of(TODAY.minusDays(10), TODAY.minusDays(1)))), TODAY);
+        GroupReadingSummary summary = GroupReadingSummary.of(List.of(
+                entry(ReadingPeriod.of(TODAY.minusDays(30), TODAY.minusDays(20))),
+                entry(ReadingPeriod.of(TODAY.minusDays(10), TODAY.minusDays(1)))), TODAY);
 
         assertThat(summary.readingBookCount()).isZero();
-        assertThat(summary.latestReadingEndDate()).isNull();
+        assertThat(summary.latestReadingEndDate()).isEqualTo(TODAY.minusDays(1));
         assertThat(summary.scheduleStatus()).isEqualTo(ReadingScheduleStatus.ALL_FINISHED);
+    }
+
+    @Test
+    @DisplayName("모든 책 완독인데 완독한 책들에 기간이 없으면 종료일은 null이다")
+    void allFinishedWithoutPeriodsHasNoEndDate() {
+        GroupBookEntry manuallyFinished = entry(ReadingPeriod.NONE);
+        manuallyFinished.changeStatusManually(ReadingStatus.FINISHED);
+
+        GroupReadingSummary summary = GroupReadingSummary.of(List.of(manuallyFinished), TODAY);
+
+        assertThat(summary.scheduleStatus()).isEqualTo(ReadingScheduleStatus.ALL_FINISHED);
+        assertThat(summary.latestReadingEndDate()).isNull();
+    }
+
+    @Test
+    @DisplayName("읽는 책이 있으면 완독한 책의 종료일이 더 늦어도 읽는 책 기준으로만 계산한다")
+    void readingEntriesOnlyWhenSomeAreReading() {
+        GroupBookEntry finishedLater = entry(ReadingPeriod.of(TODAY.plusDays(1), TODAY.plusDays(60)));
+        finishedLater.changeStatusManually(ReadingStatus.FINISHED);
+
+        GroupReadingSummary summary = GroupReadingSummary.of(List.of(
+                finishedLater, entry(ReadingPeriod.of(TODAY, TODAY.plusDays(5)))), TODAY);
+
+        assertThat(summary.readingBookCount()).isEqualTo(1);
+        assertThat(summary.latestReadingEndDate()).isEqualTo(TODAY.plusDays(5));
+        assertThat(summary.scheduleStatus()).isEqualTo(ReadingScheduleStatus.HAS_END_DATE);
     }
 }

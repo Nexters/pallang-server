@@ -28,7 +28,8 @@ public record GroupSummaryResponse(
         @Schema(example = "3", description = "지금 함께 읽는 책 수(\"총 N권 읽는 중\"). 완독한 책은 세지 않습니다.",
                 requiredMode = Schema.RequiredMode.REQUIRED) long readingBookCount,
         @Schema(example = "2026-10-22", nullable = true, description = "읽는 책 중 종료일이 설정된 책들의 가장 늦은 종료일"
-                + "(\"~까지\"). 읽는 책이 없거나 모두 기간이 없으면 null. 모임/기록/초대의 만료를 뜻하지 않습니다.")
+                + "(\"~까지\"). 읽는 책이 없으면(ALL_FINISHED) 완독한 책까지 포함한 전체 책 중 가장 늦은 종료일. "
+                + "해당 책들이 모두 기간이 없으면 null. 모임/기록/초대의 만료를 뜻하지 않습니다.")
         LocalDate latestReadingEndDate,
         @Schema(example = "HAS_END_DATE", description = "카드 날짜 칸 표시 방식. HAS_END_DATE: latestReadingEndDate 표시 / "
                 + "NO_PERIOD: '기간 미설정' / ALL_FINISHED: '모든 책 완독'",

@@ -3,7 +3,9 @@ package com.nexters.palang.domain.group.application;
 import com.nexters.palang.domain.book.common.error.BookErrorCode;
 import com.nexters.palang.domain.book.common.error.BookException;
 import com.nexters.palang.domain.book.domain.Book;
+import com.nexters.palang.domain.book.domain.UserBookStatus;
 import com.nexters.palang.domain.book.infrastructure.BookRepository;
+import com.nexters.palang.domain.book.infrastructure.UserBookStatusRepository;
 import com.nexters.palang.domain.group.common.error.GroupErrorCode;
 import com.nexters.palang.domain.group.common.error.GroupException;
 import com.nexters.palang.domain.group.domain.Group;
@@ -17,6 +19,7 @@ import com.nexters.palang.domain.group.infrastructure.GroupMemberRepository;
 import com.nexters.palang.domain.group.infrastructure.GroupRepository;
 import com.nexters.palang.domain.group.presentation.dto.AddGroupBookRequest;
 import com.nexters.palang.domain.group.presentation.dto.UpdateGroupBookRequest;
+import com.nexters.palang.domain.user.domain.User;
 import com.nexters.palang.global.idempotency.IdempotentExecutor;
 import com.nexters.palang.global.idempotency.IdempotentOperation;
 import java.time.Clock;
@@ -46,6 +49,7 @@ public class GroupBookService {
     private final IdempotentExecutor idempotentExecutor;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+    private final UserBookStatusRepository userBookStatusRepository;
 
     // 현재 멤버만 조회할 수 있다. statusFilter가 없으면 기본 탭(함께 읽는 책, 0권이면 완독한 책)을 고른다(L08).
     // "조회 실패"와 "0권"을 구분할 수 있도록 0권이어도 빈 목록과 개수를 정상 응답한다.
@@ -98,7 +102,22 @@ public class GroupBookService {
             throw new GroupException(GroupErrorCode.GROUP_BOOK_ALREADY_ADDED);
         }
         ReadingPeriod period = ReadingPeriod.of(request.startDate(), request.endDate());
-        return groupBookEntryRepository.save(GroupBookEntry.create(group, book, period, today())).getId();
+        Long entryId = groupBookEntryRepository.save(GroupBookEntry.create(group, book, period, today())).getId();
+        markReadingIfNoStatus(group.getHost(), book);
+        return entryId;
+    }
+
+    // 모임장이 책을 추가하면 그 책을 모임장의 "읽는 중"으로 둔다 — 내 서재(읽기 상태가 있는 책 포함)와 책 상세의
+    // myStatus에 바로 보이게 하기 위해서다(#234). 이미 읽기 상태가 있으면(완독 포함) 사용자가 고른 값이라 건드리지 않는다.
+    private void markReadingIfNoStatus(User host, Book book) {
+        if (userBookStatusRepository.existsByUserIdAndBookId(host.getId(), book.getId())) {
+            return;
+        }
+        userBookStatusRepository.save(UserBookStatus.builder()
+                .user(host)
+                .book(book)
+                .status(com.nexters.palang.domain.book.domain.ReadingStatus.READING)
+                .build());
     }
 
     // 모임장만 바꿀 수 있다. 판본은 바꿀 수 없고 기간과 상태만 바꾼다(F06). 기간은 요청 값으로 통째로 바꾸며
