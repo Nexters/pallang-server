@@ -80,15 +80,15 @@ class BookCoverImageBackfillRunnerTest {
     @Test
     @DisplayName("카카오에서 찾지 못했거나 조회가 실패한 도서는 기존 표지를 유지하고 나머지는 계속 처리한다")
     void keepsAladinCoverWhenKakaoLookupFails() {
-        Book notFound = saveBook("isbn-not-found", ALADIN_COVER);
-        Book failed = saveBook("isbn-failed", ALADIN_COVER);
-        Book found = saveBook("isbn-found", ALADIN_COVER);
+        Book notFound = saveBook("9788900000001", ALADIN_COVER);
+        Book failed = saveBook("9788900000002", ALADIN_COVER);
+        Book found = saveBook("9788900000003", ALADIN_COVER);
         entityManager.clear();
-        given(kakaoBookApiClient.findByIsbn("isbn-not-found")).willReturn(Optional.empty());
-        given(kakaoBookApiClient.findByIsbn("isbn-failed"))
+        given(kakaoBookApiClient.findByIsbn("9788900000001")).willReturn(Optional.empty());
+        given(kakaoBookApiClient.findByIsbn("9788900000002"))
                 .willThrow(new BookException(BookErrorCode.EXTERNAL_SEARCH_FAILED));
-        given(kakaoBookApiClient.findByIsbn("isbn-found"))
-                .willReturn(Optional.of(kakaoResult("isbn-found", KAKAO_COVER)));
+        given(kakaoBookApiClient.findByIsbn("9788900000003"))
+                .willReturn(Optional.of(kakaoResult("9788900000003", KAKAO_COVER)));
 
         // 배치 크기 1로 여러 배치를 돌면서, 교체되지 않고 남은 도서 때문에 무한 루프를 돌지 않는지도 검증한다.
         runner(1).run();

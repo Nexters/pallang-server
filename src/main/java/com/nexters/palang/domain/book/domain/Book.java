@@ -75,7 +75,8 @@ public class Book extends BaseEntity {
         this.author = author;
         this.publisher = publisher;
         this.pageCount = pageCount;
-        this.isbn = isbn;
+        // 직접 등록 폼의 자유 입력값이 그대로 오므로 저장 전에 정리한다(인식 못 하면 null). IsbnNormalizer 참고.
+        this.isbn = IsbnNormalizer.normalize(isbn);
         this.coverImageUrl = coverImageUrl;
         this.source = source != null ? source : BookSource.API;
     }
@@ -87,7 +88,7 @@ public class Book extends BaseEntity {
         this.author = author;
         this.publisher = publisher;
         this.pageCount = pageCount;
-        this.isbn = isbn;
+        this.isbn = IsbnNormalizer.normalize(isbn);
         this.coverImageUrl = coverImageUrl;
     }
 

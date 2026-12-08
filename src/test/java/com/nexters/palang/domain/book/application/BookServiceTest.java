@@ -271,6 +271,31 @@ class BookServiceTest {
     }
 
     @Test
+    @DisplayName("ISBN 칸에 부가기호까지 들어와도 등록되고, ISBN 13자리만 저장한다 (#235)")
+    void createBookNormalizesLongIsbn() {
+        CreateBookRequest request = new CreateBookRequest(
+                "오리엔트 특급 살인", "애거사 크리스티", "동서문화사", 305, "978-89-497-0121-9 03840");
+        given(bookRepository.save(any(Book.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        Book created = bookService.createBook(request, null);
+
+        assertThat(created.getIsbn()).isEqualTo("9788949701219");
+    }
+
+    @Test
+    @DisplayName("ISBN으로 인식할 수 없는 값이면 ISBN만 비우고 등록한다 (#235)")
+    void createBookDropsUnrecognizedIsbn() {
+        CreateBookRequest request = new CreateBookRequest(
+                "오리엔트 특급 살인", "애거사 크리스티", "동서문화사", 305, "뒤표지에 없음 확인 필요");
+        given(bookRepository.save(any(Book.class))).willAnswer(invocation -> invocation.getArgument(0));
+
+        Book created = bookService.createBook(request, null);
+
+        assertThat(created.getTitle()).isEqualTo("오리엔트 특급 살인");
+        assertThat(created.getIsbn()).isNull();
+    }
+
+    @Test
     @DisplayName("표지 이미지를 함께 등록하면 저장소에 업로드하고 반환된 URL을 coverImageUrl로 저장한다")
     void createBookWithCoverImage() {
         CreateBookRequest request = new CreateBookRequest("제목", "작가", "출판사", 300, "isbn");
