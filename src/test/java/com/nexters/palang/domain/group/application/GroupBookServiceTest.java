@@ -8,11 +8,14 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 
 import com.nexters.palang.domain.book.domain.Book;
 import com.nexters.palang.domain.book.domain.BookSource;
+import com.nexters.palang.domain.book.domain.UserBookStatus;
 import com.nexters.palang.domain.book.infrastructure.BookRepository;
+import com.nexters.palang.domain.book.infrastructure.UserBookStatusRepository;
 import com.nexters.palang.domain.group.common.error.GroupErrorCode;
 import com.nexters.palang.domain.group.common.error.GroupException;
 import com.nexters.palang.domain.group.domain.Group;
@@ -43,6 +46,7 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -74,6 +78,8 @@ class GroupBookServiceTest {
     private IdempotentExecutor idempotentExecutor;
     @Mock
     private ApplicationEventPublisher eventPublisher;
+    @Mock
+    private UserBookStatusRepository userBookStatusRepository;
 
     private GroupBookService service;
     private User host;
@@ -82,7 +88,7 @@ class GroupBookServiceTest {
     @BeforeEach
     void setUp() {
         service = new GroupBookService(groupRepository, groupMemberRepository, groupBookEntryRepository,
-                groupBookQueryRepository, bookRepository, idempotentExecutor, eventPublisher, CLOCK);
+                groupBookQueryRepository, bookRepository, idempotentExecutor, eventPublisher, CLOCK, userBookStatusRepository);
         host = User.builder().nickname("호스트").build();
         ReflectionTestUtils.setField(host, "id", 1L);
         group = Group.create("고전 뽀개기", host, 4);
@@ -245,6 +251,64 @@ class GroupBookServiceTest {
         assertThat(view.entry().getPeriod()).isEqualTo(ReadingPeriod.of(TODAY, TODAY.plusDays(30)));
         assertThat(view.status()).isEqualTo(ReadingStatus.READING);
         verify(idempotentExecutor).execute(eq(1L), eq(IdempotentOperation.ADD_GROUP_BOOK), eq("add-key"), any());
+    }
+
+    // 책 추가 성공 경로 공통 준비: 200번 책을 새로 추가하고 저장된 entry를 다시 읽어 오게 한다.
+    private Book givenAddableBook() {
+        runIdempotentActionDirectly();
+        Book newBook = book(200L, null);
+        given(groupRepository.findByIdForUpdate(9L)).willReturn(Optional.of(group));
+        given(bookRepository.findById(200L)).willReturn(Optional.of(newBook));
+        given(groupBookEntryRepository.findAllByGroupIdForUpdate(9L)).willReturn(List.of());
+        AtomicReference<GroupBookEntry> savedEntry = new AtomicReference<>();
+        given(groupBookEntryRepository.save(any(GroupBookEntry.class))).willAnswer(invocation -> {
+            GroupBookEntry saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 11L);
+            savedEntry.set(saved);
+            return saved;
+        });
+        given(groupBookEntryRepository.findWithBookByIdAndGroupId(11L, 9L))
+                .willAnswer(invocation -> Optional.of(savedEntry.get()));
+        noRecordCounts();
+        return newBook;
+    }
+
+    @Test
+    @DisplayName("모임장이 책을 추가하면 그 책이 모임장의 '읽는 중'이 된다 (#234: 내 서재·책 상세 myStatus 반영)")
+    void addMarksBookAsReadingForHost() {
+        Book newBook = givenAddableBook();
+        given(userBookStatusRepository.existsByUserIdAndBookId(1L, 200L)).willReturn(false);
+
+        service.addGroupBook(9L, 1L, new AddGroupBookRequest(200L, null, null), null);
+
+        ArgumentCaptor<UserBookStatus> captor = ArgumentCaptor.forClass(UserBookStatus.class);
+        verify(userBookStatusRepository).save(captor.capture());
+        assertThat(captor.getValue().getUser()).isSameAs(host);
+        assertThat(captor.getValue().getBook()).isSameAs(newBook);
+        assertThat(captor.getValue().getStatus())
+                .isEqualTo(com.nexters.palang.domain.book.domain.ReadingStatus.READING);
+    }
+
+    @Test
+    @DisplayName("모임장에게 이미 읽기 상태(완독 포함)가 있으면 책을 추가해도 그대로 둔다")
+    void addKeepsExistingReadingStatus() {
+        givenAddableBook();
+        given(userBookStatusRepository.existsByUserIdAndBookId(1L, 200L)).willReturn(true);
+
+        service.addGroupBook(9L, 1L, new AddGroupBookRequest(200L, null, null), null);
+
+        verify(userBookStatusRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("책 추가에 실패하면 읽기 상태도 만들지 않는다")
+    void addFailureDoesNotTouchReadingStatus() {
+        runIdempotentActionDirectly();
+        given(groupRepository.findByIdForUpdate(9L)).willReturn(Optional.of(group));
+
+        assertThatThrownBy(() -> service.addGroupBook(9L, 2L, new AddGroupBookRequest(100L, null, null), null))
+                .isInstanceOf(GroupException.class);
+        verifyNoInteractions(userBookStatusRepository);
     }
 
     @Test
